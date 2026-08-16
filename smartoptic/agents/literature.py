@@ -22,12 +22,13 @@ and says so.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from smartoptic.config import Settings, get_settings
-from smartoptic.llm.client import LLMClient
+from smartoptic.config import ConfigError, Settings, get_settings
+from smartoptic.llm.client import LLMClient, LLMError
 from smartoptic.retrieval.firecrawl import FirecrawlClient, extract_sections
 from smartoptic.retrieval.pubmed import PubMedClient, PubMedError
 from smartoptic.schemas import Citation, ConsensusPoint, LiteratureSummary, SourceType
@@ -35,6 +36,13 @@ from smartoptic.schemas import Citation, ConsensusPoint, LiteratureSummary, Sour
 MAX_CITATIONS = 12
 MAX_ENRICHED = 4
 """Depth on a few papers beats shallow coverage of twenty — and it is 4 credits."""
+
+STOPWORDS = frozenset(
+    """a an and are as at be by does do for from how in into is it of on or over
+    than that the their there these this to versus vs what when where which who
+    why with without""".split()
+)
+"""Trimmed only when a full query returns nothing. See :func:`keyword_query`."""
 
 ABSTRACT_BUDGET = 1_400
 FULL_TEXT_BUDGET = 6_000
@@ -98,6 +106,23 @@ class LiteratureAgent:
             notes.append(f"PubMed search failed: {exc}")
             if not pmids:
                 return [], notes
+
+        if not pmids:
+            for relaxed in broaden_queries(query)[1:]:
+                try:
+                    pmids = self.pubmed.search(relaxed, retmax=limit)
+                except PubMedError as exc:
+                    notes.append(f"broadened search failed: {exc}")
+                    break
+                if pmids:
+                    notes.append(
+                        f"no results for the question as written; broadened to {relaxed!r}"
+                    )
+                    break
+
+        if not pmids:
+            notes.append(f"PubMed returned no results for {query!r}, even broadened")
+            return [], notes
 
         citations = self.pubmed.fetch(pmids[:limit])
 
@@ -243,19 +268,36 @@ class LiteratureAgent:
             citations += guides
             notes += guide_notes
 
-        llm = self.llm or LLMClient(self.settings, cycle_id=cycle_id)
-        draft = llm.complete(
-            self._prompt(question, citations),
-            _Draft,
-            system=SYSTEM,
-            label="literature",
-            max_tokens=1800,
-        )
+        enriched_any = any(c.full_text for c in citations)
+
+        try:
+            llm = self.llm or LLMClient(self.settings, cycle_id=cycle_id)
+            draft = llm.complete(
+                self._prompt(question, citations),
+                _Draft,
+                system=SYSTEM,
+                label="literature",
+                max_tokens=1800,
+            )
+        except (LLMError, ConfigError) as exc:
+            # The synthesis is gone but the references are not. Twelve real,
+            # resolvable papers still ground a dossier; throwing them away
+            # because the summariser was unreachable would discard the
+            # retrieval work and leave the cycle with no citations at all.
+            notes.append(
+                f"no summary could be generated ({exc.__class__.__name__}: {exc}); "
+                f"returning the {len(citations)} retrieved references without synthesis"
+            )
+            return LiteratureSummary(
+                question=question,
+                citations=citations,
+                enriched=enriched_any,
+                notes=notes,
+            )
 
         consensus, verify_notes = verify_support(draft.consensus, citations)
         notes += verify_notes
 
-        enriched_any = any(c.full_text for c in citations)
         if not enriched_any:
             notes.append("no full text was retrieved; consensus rests on abstracts alone")
 
@@ -277,6 +319,35 @@ class LiteratureAgent:
 
     def __exit__(self, *exc: object) -> None:
         self.close()
+
+
+def keyword_query(question: str) -> str:
+    """Strip connectives from a sentence-shaped question."""
+    words = re.findall(r"[A-Za-z0-9-]+", question.lower())
+    return " ".join(w for w in words if w not in STOPWORDS and len(w) > 2)
+
+
+MIN_QUERY_TERMS = 3
+
+
+def broaden_queries(question: str) -> list[str]:
+    """Progressively broader forms of a question, to try in order.
+
+    PubMed ANDs every term, so a precise-sounding question retrieves nothing:
+    "psychometric function fitting versus threshold scoring in paediatric visual
+    acuity screening" returns 0 results at nine content words, 3 at six, and 12
+    at five. Rather than let a reasonable question silently come back empty,
+    drop trailing terms until something matches — and report which form worked,
+    because a quietly rewritten query is a quietly different question.
+    """
+    tried = [question.strip()]
+    keywords = keyword_query(question).split()
+
+    for length in range(len(keywords), MIN_QUERY_TERMS - 1, -1):
+        candidate = " ".join(keywords[:length])
+        if candidate and candidate not in tried:
+            tried.append(candidate)
+    return tried
 
 
 def verify_support(
@@ -364,4 +435,11 @@ if __name__ == "__main__":
     raise SystemExit(main())
 
 
-__all__ = ["LiteratureAgent", "MAX_CITATIONS", "MAX_ENRICHED", "verify_support"]
+__all__ = [
+    "LiteratureAgent",
+    "MAX_CITATIONS",
+    "MAX_ENRICHED",
+    "broaden_queries",
+    "keyword_query",
+    "verify_support",
+]
