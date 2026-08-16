@@ -73,6 +73,28 @@ def _metrics(comparisons: dict[str, Comparison]) -> list[MetricResult]:
                 n=comp.baseline.n_sessions,
             )
         )
+        if comp.paired_baseline_error_rate is not None:
+            # The like-for-like comparison: only sessions both methods agreed to
+            # score. The headline number lets the fit stay silent where the rule
+            # must guess, which flatters it; a verdict that cites one without the
+            # other is telling half the story.
+            out.append(
+                MetricResult(
+                    name=f"{key}_paired_error_rate_threshold_rule",
+                    value=comp.paired_baseline_error_rate,
+                    n=comp.n_paired,
+                    method=ScoringMethod.THRESHOLD_RULE,
+                )
+            )
+        if comp.paired_proposed_error_rate is not None:
+            out.append(
+                MetricResult(
+                    name=f"{key}_paired_error_rate_psychometric_fit",
+                    value=comp.paired_proposed_error_rate,
+                    n=comp.n_paired,
+                    method=ScoringMethod.PSYCHOMETRIC_FIT,
+                )
+            )
         if comp.baseline.mae_logmar is not None:
             out.append(
                 MetricResult(
