@@ -1,0 +1,77 @@
+[
+  {
+    "id": "test_1755300000000_a1b2c3",
+    "testDate": "2026-08-10T09:15:00.000Z",
+    "testType": "visual-acuity",
+    "summary": "Distance RE: 6/9 / LE: 6/12 • Mild myopia suspected",
+    "results": {
+      "distanceVision": {
+        "rightEye": { "acuity": "6/9", "linesRead": 6, "decimal": 0.67 },
+        "leftEye": { "acuity": "6/12", "linesRead": 5, "decimal": 0.5 }
+      },
+      "nearVision": {
+        "rightEye": { "level": "N8", "equivalent": "J4", "linesRead": 4 },
+        "leftEye": { "level": "N8", "equivalent": "J4", "linesRead": 4 }
+      },
+      "diagnosis": { "condition": "Mild myopia suspected", "severity": "mild" }
+    }
+  },
+  {
+    "id": "test_1755400000000_d4e5f6",
+    "testDate": "2026-08-12T14:02:11.000Z",
+    "testType": "color-vision",
+    "summary": "Score: 80% — Normal",
+    "results": {
+      "totalPlates": 5,
+      "correctCount": 4,
+      "incorrectCount": 1,
+      "score": 80,
+      "deficiencyType": "normal",
+      "severity": "none",
+      "plateResults": [
+        { "plateIndex": 0, "plateNumber": 1, "userAnswer": "12", "correctAnswer": "12", "isCorrect": true, "category": "control" },
+        { "plateIndex": 1, "plateNumber": 2, "userAnswer": "8", "correctAnswer": "8", "isCorrect": true, "category": "rg" },
+        { "plateIndex": 2, "plateNumber": 3, "userAnswer": "5", "correctAnswer": "29", "isCorrect": false, "category": "rg" },
+        { "plateIndex": 3, "plateNumber": 4, "userAnswer": "74", "correctAnswer": "74", "isCorrect": true, "category": "rg" },
+        { "plateIndex": 4, "plateNumber": 13, "userAnswer": "26", "correctAnswer": "26", "isCorrect": true, "category": "diagnostic" }
+      ]
+    }
+  },
+  {
+    "id": "test_1755500000000_g7h8i9",
+    "testDate": "2026-08-14T08:30:00.000Z",
+    "testType": "full-screening",
+    "summary": "VA: 6/6/6/6 • CV: 100% • Ast: none",
+    "results": {
+      "visualAcuity": {
+        "results": {
+          "distanceVision": {
+            "rightEye": { "acuity": "6/6", "linesRead": 8, "decimal": 1.0 },
+            "leftEye": { "acuity": "6/6", "linesRead": 8, "decimal": 1.0 }
+          }
+        }
+      },
+      "colorVision": {
+        "results": {
+          "totalPlates": 2,
+          "correctCount": 2,
+          "score": 100,
+          "deficiencyType": "normal",
+          "severity": "none",
+          "plateResults": [
+            { "plateIndex": 0, "plateNumber": 1, "userAnswer": "12", "correctAnswer": "12", "isCorrect": true, "category": "control" },
+            { "plateIndex": 1, "plateNumber": 2, "userAnswer": "8", "correctAnswer": "8", "isCorrect": true, "category": "rg" }
+          ]
+        }
+      },
+      "astigmatism": { "results": { "overallSuspicion": "none" } }
+    }
+  },
+  {
+    "id": "test_1755600000000_j1k2l3",
+    "testDate": "2026-08-15T11:00:00.000Z",
+    "testType": "astigmatism",
+    "summary": "No astigmatism detected",
+    "results": { "overallSuspicion": "none" }
+  }
+]
