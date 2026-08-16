@@ -16,7 +16,12 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from smartoptic.agents.literature import LiteratureAgent, verify_support
+from smartoptic.agents.literature import (
+    LiteratureAgent,
+    broaden_queries,
+    keyword_query,
+    verify_support,
+)
 from smartoptic.config import Settings
 from smartoptic.retrieval.cache import DiskCache
 from smartoptic.retrieval.firecrawl import FirecrawlClient, extract_sections
@@ -565,3 +570,109 @@ def test_enrich_does_not_re_report_failures_on_a_second_call(tmp_path):
     _, first = agent.enrich(list(oa))
     _, second = agent.enrich(list(oa))
     assert len(first) == len(second) == 1
+
+
+# --------------------------------------------------------------------------
+# Query broadening — a question that retrieves nothing must not do so silently
+# --------------------------------------------------------------------------
+
+
+def test_keyword_query_strips_connectives():
+    out = keyword_query("Does fitting beat thresholding in children with amblyopia?")
+    assert "does" not in out.split()
+    assert "with" not in out.split()
+    assert "fitting" in out.split()
+
+
+def test_broaden_queries_starts_with_the_question_as_asked():
+    assert broaden_queries("visual acuity screening children")[0] == "visual acuity screening children"
+
+
+def test_broaden_queries_gets_progressively_shorter():
+    forms = broaden_queries("does psychometric function fitting beat threshold scoring in children")
+    lengths = [len(f.split()) for f in forms[1:]]
+    assert lengths == sorted(lengths, reverse=True)
+
+
+def test_broaden_queries_stops_before_becoming_meaningless():
+    forms = broaden_queries("a b c psychometric function fitting threshold scoring children")
+    assert min(len(f.split()) for f in forms) >= 3
+
+
+def test_broaden_queries_does_not_repeat_itself():
+    forms = broaden_queries("psychometric function fitting")
+    assert len(forms) == len(set(forms))
+
+
+def test_retrieve_broadens_when_the_full_question_finds_nothing(tmp_path):
+    """PubMed ANDs every term, so a precise question can match zero papers."""
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "esearch" in url:
+            term = dict(request.url.params).get("term", "")
+            seen.append(term)
+            # Only the short form matches anything.
+            hits = ["40000001"] if len(term.split()) <= 4 else []
+            return httpx.Response(200, json={"esearchresult": {"idlist": hits}})
+        if "efetch" in url:
+            return httpx.Response(200, text=EFETCH_WITH_REFERENCES)
+        return httpx.Response(200, text=OA_YES)
+
+    settings = settings_for(tmp_path)
+    pubmed = PubMedClient(settings, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    agent = LiteratureAgent(settings=settings, llm=FakeLLM(DRAFT), pubmed=pubmed)
+
+    citations, notes = agent.retrieve("does psychometric fitting beat threshold scoring in children")
+
+    assert len(citations) == 1
+    assert any("broadened to" in n for n in notes)
+
+
+def test_retrieve_says_so_when_even_broadening_finds_nothing(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"esearchresult": {"idlist": []}})
+
+    settings = settings_for(tmp_path)
+    pubmed = PubMedClient(settings, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    agent = LiteratureAgent(settings=settings, llm=FakeLLM(DRAFT), pubmed=pubmed)
+
+    citations, notes = agent.retrieve("nonsense query about nothing at all")
+    assert citations == []
+    assert any("no results" in n for n in notes)
+
+
+def test_review_keeps_its_citations_when_the_model_is_unavailable(tmp_path):
+    """Real references survive a summariser outage — they were retrieved, not generated."""
+    from smartoptic.llm.client import LLMTransportError
+
+    class Unreachable:
+        def complete(self, *a, **k):
+            raise LLMTransportError("no route to host")
+
+    settings = settings_for(tmp_path)
+    pubmed = PubMedClient(settings, client=httpx.Client(transport=httpx.MockTransport(_pubmed_handler)))
+    agent = LiteratureAgent(settings=settings, llm=Unreachable(), pubmed=pubmed)
+    summary = agent.review("acuity screening", include_guidelines=False)
+
+    assert summary.cited_pmids == {"40000001"}
+    assert summary.consensus == []
+    assert any("no summary could be generated" in n for n in summary.notes)
+
+
+def test_review_makes_no_claims_when_the_model_is_unavailable(tmp_path):
+    """Losing the summariser must never mean inventing the summary."""
+    from smartoptic.llm.client import LLMTransportError
+
+    class Unreachable:
+        def complete(self, *a, **k):
+            raise LLMTransportError("down")
+
+    settings = settings_for(tmp_path)
+    pubmed = PubMedClient(settings, client=httpx.Client(transport=httpx.MockTransport(_pubmed_handler)))
+    summary = LiteratureAgent(settings=settings, llm=Unreachable(), pubmed=pubmed).review(
+        "acuity screening", include_guidelines=False
+    )
+    assert summary.consensus == []
+    assert summary.gaps == []
