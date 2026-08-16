@@ -1,0 +1,29 @@
+# VisionCheck — pre-existing app, referenced as a data source, not part of this repo
+VisionCheck/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# SmartOptic runtime artifacts (see implementation.md) — keep the dirs, drop the contents
+data/*
+!data/.gitkeep
+runs/*
+!runs/.gitkeep
+
+# ...except recorded LLM responses. Featherless documents `seed` as unreliable,
+# so these recordings are the only thing that makes a cycle reproducible for
+# someone who clones this repo. Commit them deliberately.
+!data/cache/
+data/cache/*
+!data/cache/llm/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
